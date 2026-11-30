@@ -34,6 +34,8 @@
 //! `(0, 0)`), `Scroll`, the DBusMenu item click, and the watcher
 //! offline/online transitions.
 
+use std::time::{Duration, Instant};
+
 #[cfg(target_os = "windows")]
 mod probe {
     use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
@@ -122,7 +124,7 @@ mod probe {
 
 #[cfg(target_os = "linux")]
 mod probe {
-    use std::time::{Duration, Instant};
+    use super::{Duration, Instant};
 
     use ksni::menu::{MenuItem, StandardItem};
     use ksni::{Icon, OfflineReason, Orientation, ToolTip, Tray, TrayMethods};
@@ -225,7 +227,7 @@ mod probe {
             // reactor, so block_on must wrap the whole run, not just the
             // registration.
             let spawned = if nameless {
-                ProbeTray.spawn_without_dbus_name().await
+                ProbeTray.disable_dbus_name(true).spawn().await
             } else {
                 ProbeTray.spawn().await
             };

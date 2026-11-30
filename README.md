@@ -118,6 +118,23 @@ failure causes — no session D-Bus, no watcher, watcher without a host:
 cargo run -p tray_probe
 ```
 
+`examples/tray_matrix` runs scripted verification scenarios against the real
+desktop session, one per platform behavior documented in
+`docs/archive/linux-wayland-limitations.md` — event hints, watcher
+offline/online recovery (`--expect-flip <secs>` exits non-zero when the
+`Unavailable → Available` flip never happens), live `set_*`/`bind_menu`
+updates, `LeftClick::Menu` + `show_menu()` probe, `request_attention`, and
+deterministic `remove()`:
+
+```bash
+cargo run -p tray_matrix -- events
+cargo run -p tray_matrix -- recovery --expect-flip 60
+cargo run -p tray_matrix -- live-update --tick 3
+cargo run -p tray_matrix -- left-menu
+cargo run -p tray_matrix -- attention --tick 5
+cargo run -p tray_matrix -- remove --hold 15
+```
+
 ## License
 
 Apache-2.0

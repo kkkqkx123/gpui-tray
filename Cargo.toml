@@ -11,7 +11,7 @@ readme = "README.md"
 
 # This crate is an independent repository, not a gpui-kit workspace member.
 [workspace]
-members = ["examples/tray_demo", "examples/tray_lifecycle", "examples/tray_probe"]
+members = ["examples/tray_demo", "examples/tray_lifecycle", "examples/tray_probe", "examples/tray_matrix"]
 
 [features]
 default = ["gpui-kit"]

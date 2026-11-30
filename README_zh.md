@@ -94,6 +94,17 @@ cargo run -p tray_demo
 cargo run -p tray_probe
 ```
 
+`examples/tray_matrix` 针对真机会话运行脚本化验证场景，每个场景对应 `docs/archive/linux-wayland-limitations.md` 中记录的一条平台行为——事件坐标 hint、watcher 掉线/恢复（`--expect-flip <秒>` 在窗口内未观察到 `Unavailable → Available` 翻转时以非零码退出）、`set_*`/`bind_menu` 实时生效、`LeftClick::Menu` + `show_menu()` 探测、`request_attention`、确定性 `remove()`：
+
+```bash
+cargo run -p tray_matrix -- events
+cargo run -p tray_matrix -- recovery --expect-flip 60
+cargo run -p tray_matrix -- live-update --tick 3
+cargo run -p tray_matrix -- left-menu
+cargo run -p tray_matrix -- attention --tick 5
+cargo run -p tray_matrix -- remove --hold 15
+```
+
 ## 许可证
 
 Apache-2.0

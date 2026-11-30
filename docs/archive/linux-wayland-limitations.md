@@ -138,4 +138,15 @@ wrap the *whole* pump loop, not just the registration.
 | GNOME Xorg, restart shell (`Alt-F2 r`) | icon disappears then returns without restart |
 | headless / no `DBUS_SESSION_BUS_ADDRESS` | `Unavailable(Native(session D-Bus unreachable…))` |
 
-`cargo run -p tray_probe` is the first diagnostic step for any case above.
+`cargo run -p tray_probe` is the first diagnostic step for any case above
+(raw protocol/environment, bypassing the crate). For crate-level behavior,
+`cargo run -p tray_matrix` scripts one scenario per limitation:
+
+| Case | Scenario |
+| ---- | -------- |
+| §4 event routing, raw activation hint `(0,0)`, missing double-click | `tray_matrix events` |
+| §8 host restart / extension toggle recovery | `tray_matrix recovery --expect-flip 60` (exit 0 iff the flip is seen) |
+| §5 + §7 live `set_tooltip`/`set_icon`/`set_title`, `bind_menu` refresh | `tray_matrix live-update --tick 3` |
+| §5 left-click menu ownership, `show_menu` probe | `tray_matrix left-menu` |
+| §6 `NeedsAttention` rendering | `tray_matrix attention --tick 5` |
+| §6 deterministic teardown, `Closed` after `remove()` | `tray_matrix remove --hold 15` |

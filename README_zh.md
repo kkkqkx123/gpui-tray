@@ -76,8 +76,9 @@ gpui-tray = { version = "0.1", default-features = false, features = ["gpui-fast"
 | macOS  | `objc2` `NSStatusItem`            | 菜单 / Action，创建期经 `TrayOptions` 固定 | `NSMenu`     |
 | Windows | `tray-icon`（`Shell_NotifyIcon`） | 菜单 / Action，创建期经 `TrayOptions` 固定 | `HMENU`      |
 
-Linux 上菜单由桌面 Shell 绘制，因此只有会话提供了 StatusNotifierItem 宿主时托盘图标才会出现：
-KDE Plasma 原生支持，GNOME 需要安装 AppIndicator 扩展。
+Linux 上菜单由桌面 Shell 绘制，因此只有会话提供了 StatusNotifierItem 宿主时托盘图标才会出现。该协议走会话 D-Bus，同一条代码路径覆盖 Wayland 与 X11：KDE Plasma 原生支持；GNOME 需要安装 AppIndicator 扩展；wlroots 系合成器（Hyprland、Sway 等）需要自带 SNI 宿主的栏组件，例如 waybar 的 `tray` 模块。宿主中途消失（切换扩展、重启 shell）时，托盘上报 `Unavailable` 但保持注册——宿主回归后图标自动重新注册，无需重启应用。
+
+两条 Linux 契约注记，详见 `docs/archive/linux-wayland-limitations.md`：Linux 事件携带的 `position` 只是 StatusNotifierItem 的激活 *hint*——许多宿主（尤其 Wayland 下）上报 `(0, 0)`——且 scale factor 恒为名义值 `1.0`；图标矩形不会被上报（`Tray::rect()` 返回 `None`）。
 
 ## 示例
 
@@ -85,6 +86,12 @@ KDE Plasma 原生支持，GNOME 需要安装 AppIndicator 扩展。
 
 ```bash
 cargo run -p tray_demo
+```
+
+`examples/tray_probe` 绕过 gpui-tray（以及 GPUI）来隔离平台故障：Windows 上探测 `Shell_NotifyIcon` 的实际放置，Linux 上注册一个裸 `StatusNotifierItem`，并区分三种注册失败原因——没有会话 D-Bus、没有 watcher、有 watcher 但没有宿主：
+
+```bash
+cargo run -p tray_probe
 ```
 
 ## 许可证

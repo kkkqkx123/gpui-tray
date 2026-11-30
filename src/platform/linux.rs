@@ -1,5 +1,10 @@
 //! Linux backend: `ksni` (StatusNotifierItem / DBusMenu).
 //!
+//! The protocol rides the session D-Bus, so the Wayland and X11 code paths
+//! are identical: the icon and its menu are hosted by whatever
+//! StatusNotifierWatcher the desktop shell (or a panel) provides, never by
+//! the display server itself.
+//!
 //! The ksni service runs on its own DBus thread; watcher online/offline
 //! callbacks arrive there too. A bridge task owned by the backend registers
 //! the item, then forwards events to the runtime. The left-click behavior is
@@ -111,6 +116,9 @@ impl KsniBase {
     }
 
     fn activate(&mut self, x: i32, y: i32) {
+        // The pair is the SNI activation hint: the host may omit it or
+        // send (0, 0) (common on Wayland), and no monitor scale is ever
+        // reported, so the point keeps the nominal 1.0 — see TrayPoint.
         let _ = self.tx.send(BackendSignal::Event(TrayEvent::Activated {
             button: TrayButton::Left,
             state: TrayButtonState::Up,
@@ -154,8 +162,12 @@ impl KsniBase {
             &self.tx,
             TrayAvailability::Unavailable(TrayUnavailableReason::NoStatusNotifierHost),
         );
-        // Keep the service running so the icon returns when a watcher appears.
-        false
+        // ksni's contract (service.rs): returning `false` closes the D-Bus
+        // connection and ends the service for good. Returning `true` keeps
+        // it alive so the item re-registers — `watcher_online` then flips
+        // availability back — when a watcher reappears (GNOME shell restart,
+        // enabling the AppIndicator extension mid-session).
+        true
     }
 
     fn watcher_online(&self, tray_shared: &Arc<RuntimeShared>) {
@@ -389,10 +401,23 @@ fn run_bridge<T: ksni::Tray>(
                 }
                 Err(e) => {
                     log::error!("tray: failed to register StatusNotifierItem: {e}");
+                    // ksni distinguishes three failures and only two of
+                    // them mean "no host". `Dbus` is a session-bus problem
+                    // (no bus at all, or a sandbox that did not forward
+                    // one); reporting that as a missing host would send
+                    // the user to install an AppIndicator extension they
+                    // already have. `Watcher` / `WontShow` are the genuine
+                    // "no StatusNotifierHost" cases.
+                    let reason = match e {
+                        ksni::Error::Dbus(dbus) => TrayUnavailableReason::Native(
+                            format!("session D-Bus unreachable: {dbus}").into(),
+                        ),
+                        _ => TrayUnavailableReason::NoStatusNotifierHost,
+                    };
                     set_availability_and_notify(
                         &tray_shared,
                         &tx,
-                        TrayAvailability::Unavailable(TrayUnavailableReason::NoStatusNotifierHost),
+                        TrayAvailability::Unavailable(reason),
                     );
                 }
             }

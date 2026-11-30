@@ -36,6 +36,13 @@ pub enum TrayScrollOrientation {
 ///
 /// Values are physical pixels plus the scale factor of the monitor the tray
 /// icon is on; the factor is `1.0` when the platform does not report one.
+///
+/// On Linux the factor is always the nominal `1.0`: the StatusNotifierItem
+/// protocol reports neither a monitor scale nor an icon rectangle, and the
+/// coordinates it attaches to an activation are a display-server *hint* the
+/// spec allows the host to omit or fake — many hosts, especially on
+/// Wayland, report `(0, 0)`. Treat such a position as "roughly where the
+/// click happened", never as a reliable anchor for placing UI.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrayPoint {
     x: f64,
@@ -137,6 +144,10 @@ pub enum TrayEvent {
         /// Whether the button was pressed or released.
         state: TrayButtonState,
         /// Cursor position, in physical pixels.
+        ///
+        /// On Linux this is the StatusNotifierItem activation hint: the
+        /// nominal `1.0` scale applies and the host may report `(0, 0)`.
+        /// See [`TrayPoint`].
         position: TrayPoint,
         /// Icon rectangle, when the platform reports one.
         rect: Option<TrayRect>,
@@ -144,7 +155,9 @@ pub enum TrayEvent {
     /// The tray icon was double clicked.
     ///
     /// Not reported on every platform; macOS only reports double clicks when
-    /// no menu is attached.
+    /// no menu is attached, and Linux never reports them — the
+    /// StatusNotifierItem protocol has no double-click signal, so two
+    /// activations arrive as two [`TrayEvent::Activated`] events.
     DoubleClicked {
         /// Which button was used.
         button: TrayButton,

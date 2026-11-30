@@ -3,7 +3,7 @@ name = "tray_probe"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Windows-only probe bypassing gpui-tray to isolate Shell_NotifyIcon placement"
+description = "Native tray probe bypassing gpui-tray: Shell_NotifyIcon on Windows, StatusNotifierItem on Linux"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tray-icon = "0.20"
@@ -11,3 +11,10 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# The Linux probe drives the same StatusNotifierItem stack gpui-tray uses
+# (Wayland and X11 share the path), but without GPUI: a failure here points
+# at the session environment, not at the tray crate's bridging.
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", default-features = false, features = ["async-io"] }
+async-io = "2"

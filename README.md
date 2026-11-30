@@ -86,16 +86,36 @@ gpui-tray = { version = "0.1", default-features = false, features = ["gpui-fast"
 | Windows  | `tray-icon` (`Shell_NotifyIcon`) | menu / action, fixed at creation (`TrayOptions`) | `HMENU`         |
 
 On Linux the desktop shell draws the menu, so the tray icon only appears when
-the session provides a StatusNotifierItem host: KDE Plasma does, GNOME needs
-the AppIndicator extension.
+the session provides a StatusNotifierItem host. The protocol rides the session
+D-Bus, so the same code path serves Wayland and X11: KDE Plasma hosts the tray
+natively; GNOME needs the AppIndicator extension; wlroots compositors
+(Hyprland, Sway, …) need a panel shipping an SNI host, e.g. waybar's `tray`
+module. When the host goes away (extension toggle, shell restart) the tray
+reports `Unavailable` but stays registered — the icon re-registers when the
+host is back, no application restart needed.
 
-## Example
+Two Linux contract notes, expanded in
+`docs/archive/linux-wayland-limitations.md`: the `position` carried by Linux
+events is the StatusNotifierItem activation *hint* — many hosts, especially on
+Wayland, send `(0, 0)` — and the scale factor there is always the nominal
+`1.0`; the icon rectangle is never reported (`Tray::rect()` returns `None`).
+
+## Examples
 
 `examples/tray_demo` shows a tray icon with a native menu, a generated icon, a
 tooltip and left-click wiring:
 
 ```bash
 cargo run -p tray_demo
+```
+
+`examples/tray_probe` bypasses gpui-tray (and GPUI) to isolate platform
+failures: on Windows it probes `Shell_NotifyIcon` placement, on Linux it
+registers a bare `StatusNotifierItem` and distinguishes the three registration
+failure causes — no session D-Bus, no watcher, watcher without a host:
+
+```bash
+cargo run -p tray_probe
 ```
 
 ## License

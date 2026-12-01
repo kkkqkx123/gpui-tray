@@ -18,6 +18,11 @@
 //! then hides and re-shows the icon (`NIM_MODIFY`), the standard workaround
 //! for a swallowed first `NIM_ADD`.
 //!
+//! Coordinate semantics: activation positions are display-server hints and
+//! must never anchor popups — many Wayland hosts report `(0, 0)`; the icon
+//! rectangle is `None` on Linux and macOS and queryable only on Windows,
+//! where it doubles as the visibility signal.
+//!
 //! On Linux the probe drives `ksni` (StatusNotifierItem over the session
 //! D-Bus — the same path tray-host-gpui uses on Wayland and X11 alike):
 //!
@@ -82,6 +87,20 @@ mod probe {
             .expect("probe: Shell_NotifyIconW(NIM_ADD) failed");
 
         println!("probe: NIM_ADD returned success; check the tray (expand ^) for 'tray-host-gpui probe'.");
+        // First-add placement judgment — the same one-shot query the library
+        // performs: `Some` = placed (`Available`), `None` = accepted only
+        // (`Registering`, the swallowed first add). The periodic polling below
+        // stays the judgment basis for placement changes; `--renotify` is the
+        // manual re-show workaround. To verify explorer-restart recovery,
+        // restart explorer.exe: tray-icon re-registers on the `TaskbarCreated`
+        // broadcast and the rect polling turns `Some` again.
+        match tray.rect() {
+            Some(rect) => println!("probe initial placement: placed ({rect:?})"),
+            None => println!(
+                "probe initial placement: accepted but not placed (rect unqueryable); \
+                 try --renotify to hide and re-show"
+            ),
+        }
         println!("probe: pumping messages for {seconds}s; printing TrayIcon::rect() every 3s.");
 
         let start = Instant::now();

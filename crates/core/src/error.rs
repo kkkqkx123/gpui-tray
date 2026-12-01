@@ -31,7 +31,11 @@ impl fmt::Display for TrayUnavailableReason {
 /// availability.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayAvailability {
-    /// Linux only: the StatusNotifierItem registration is still in flight.
+    /// The registration is accepted but placement is not confirmed: on Linux
+    /// the StatusNotifierItem registration is still in flight; on Windows the
+    /// shell accepted `NIM_ADD` but the icon rectangle is not queryable (the
+    /// swallowed-first-add case). A placement confirmation — the first event
+    /// carrying a rectangle, or a re-show — flips it to `Available`.
     Registering,
     /// The tray is registered and usable.
     Available,

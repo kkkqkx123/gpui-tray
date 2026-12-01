@@ -85,6 +85,11 @@ impl Tray {
     }
 
     /// The current availability state.
+    ///
+    /// On Windows, `Registering` means the shell accepted the registration
+    /// but has not placed the icon yet (the rectangle is not queryable); the
+    /// first event carrying a rectangle, or a re-show via
+    /// [`Tray::set_visible`], flips it to `Available`.
     pub fn availability(&self) -> tray_core::TrayAvailability {
         self.core.shared.availability()
     }
@@ -102,6 +107,10 @@ impl Tray {
 
     /// The last reported icon rectangle, when the platform provides one
     /// (Windows). Linux does not report the rectangle.
+    ///
+    /// On Windows the rectangle doubles as the placement signal: `None` means
+    /// the shell has not placed the icon. Never use an activation position as
+    /// an anchor for popups — it is a hint, `(0, 0)` on many Wayland hosts.
     pub fn rect(&self) -> Option<TrayRect> {
         self.core.shared.rect()
     }

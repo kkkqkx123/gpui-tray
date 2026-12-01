@@ -111,6 +111,34 @@ StatusNotifierItem activation *hint* — many hosts, especially on Wayland,
 send `(0, 0)` — with nominal scale `1.0` and no icon rectangle
 (`Tray::rect()` returns `None`); on Windows accepted is not placed
 (`rect()` distinguishes it); on macOS activation carries no rectangle.
+Activation positions are hints only and must never anchor popups.
+
+### Desktop environment guide (Linux)
+
+The `tray_probe` registration failures map one-to-one onto the session's
+missing piece; details per compositor live in
+`docs/archive/linux-compositor-hosts.md`:
+
+| Environment | Requirement | Probe outcome |
+| ----------- | ----------- | ------------- |
+| KDE Plasma (Wayland/X11) | none — the shell hosts natively | registered, icon visible |
+| GNOME without AppIndicator | enable the AppIndicator extension | `Watcher`/`WontShow` → `Unavailable(NoStatusNotifierHost)` |
+| GNOME + AppIndicator | extension enabled | registered; tooltip/attention rendering is host-dependent |
+| Hyprland / Sway (wlroots) | a panel with an SNI host (e.g. waybar `tray`) | registered once the panel runs, else `Watcher`/`WontShow` |
+| Headless / no session bus | a session D-Bus | `Dbus` → `Unavailable(Native(...))` |
+| Sandbox without bus forwarding | forward the session bus | `Dbus` failure — *not* a missing extension |
+
+### Windows restoration and first-add placement
+
+`tray-icon` re-registers the icon itself when the shell comes back (its
+window procedure handles the `TaskbarCreated` broadcast), so no in-library
+listener is needed; the rectangle cache refreshes on the next event. After a
+`NIM_ADD` the library queries the icon rectangle once: queryable →
+`Available`, not queryable → `Registering` ("accepted but not placed"). A
+re-show (`set_visible(true)`) or the first rectangle-carrying event flips it
+to `Available` — no periodic polling in the library; the probe's `--renotify`
+keeps the manual re-show verification. Failing re-registration still reports
+`Unavailable` rather than silent success.
 
 ## Examples
 

@@ -74,7 +74,30 @@ tray-host-gpui = { version = "0.1", default-features = false, features = ["gpui-
 
 Linux 上菜单由桌面 shell 绘制，因此只有会话提供 StatusNotifierItem host 时托盘图标才会出现。协议走 session D-Bus，同一份代码同时服务 Wayland 与 X11：KDE Plasma 原生托管托盘；GNOME 需要 AppIndicator 扩展；wlroots 合成器（Hyprland、Sway 等）需要提供 SNI host 的面板，如 waybar 的 `tray` 模块。当 host 消失（扩展开关、shell 重启），托盘报告 `Unavailable` 但保持注册——host 回来后图标自动重新注册，无需重启应用。
 
-平台契约详见 `docs/archive/platform-limitations.md`：Linux 事件 `position` 是激活*提示*（尤其 Wayland 上多为 `(0, 0)`），缩放因子恒为标称 `1.0` 且无矩形上报；Windows 上接受不等于落位（以 `rect()` 区分）；macOS 激活不带矩形。
+平台契约详见 `docs/archive/platform-limitations.md`：Linux 事件 `position` 是激活*提示*（尤其 Wayland 上多为 `(0, 0)`），缩放因子恒为标称 `1.0` 且无矩形上报；Windows 上接受不等于落位（以 `rect()` 区分）；macOS 激活不带矩形。激活坐标仅是提示，绝不能用作弹窗锚点。
+
+### 桌面环境指引（Linux）
+
+`tray_probe` 的注册失败与会话缺失的环节一一对应；按合成器的详细矩阵见
+`docs/archive/linux-compositor-hosts.md`：
+
+| 环境 | 要求 | 探针结果 |
+| ---- | ---- | -------- |
+| KDE Plasma（Wayland/X11） | 无——shell 原生托管 | 注册成功，图标可见 |
+| GNOME 未装 AppIndicator | 启用 AppIndicator 扩展 | `Watcher`/`WontShow` → `Unavailable(NoStatusNotifierHost)` |
+| GNOME + AppIndicator | 扩展已启用 | 注册成功；提示/提醒渲染依 host 而异 |
+| Hyprland / Sway（wlroots） | 提供 SNI host 的面板（如 waybar `tray`） | 面板运行后注册成功，否则 `Watcher`/`WontShow` |
+| 无头 / 无会话总线 | 会话 D-Bus | `Dbus` → `Unavailable(Native(...))` |
+| 沙箱未转发总线 | 转发 session bus | `Dbus` 失败——并非缺少扩展 |
+
+### Windows 恢复与首加落位
+
+shell 回归时 `tray-icon` 会自行重注册图标（其窗口过程处理 `TaskbarCreated`
+广播），库内无需监听；矩形缓存随下一次事件刷新。`NIM_ADD` 之后库内以单次矩形
+查询判定首加落位：可查询 → `Available`；不可查询 → `Registering`（"已接受未落
+位"）。复显（`set_visible(true)`）或首个携带矩形的事件将其翻转为 `Available`
+——库内不做定时轮询；探针的 `--renotify` 保留手工复显验证。重注册失败仍报告
+`Unavailable`，而非静默成功。
 
 ## 示例
 

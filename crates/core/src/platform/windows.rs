@@ -16,7 +16,7 @@ use tray_icon::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, Pred
 use tray_icon::{MouseButton, MouseButtonState, Rect, TrayIcon as NativeTrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::backend::TrayBackend;
-use crate::error::TrayError;
+use crate::error::{TrayAvailability, TrayError};
 use crate::event::{TrayButton, TrayButtonState, TrayEvent, TrayRect};
 use crate::icon::TrayIcon;
 use crate::menu::{ResolvedEntry, ResolvedMenu, TrayAccelerator, TrayItemId};
@@ -45,8 +45,14 @@ impl WindowsDriver {
             }
             match signal {
                 BackendSignal::Event(event) => {
-                    if let TrayEvent::Activated { rect, .. } = &event {
-                        self.shared.store_rect(*rect);
+                    match &event {
+                        TrayEvent::Activated { rect, .. } | TrayEvent::DoubleClicked { rect, .. } => {
+                            // An event can only carry a rectangle once the shell
+                            // actually placed the icon; use it to confirm the
+                            // first-add placement.
+                            confirm_placement(&self.shared, *rect);
+                        }
+                        _ => {}
                     }
                     let _ = self.host_tx.send(event);
                 }
@@ -56,6 +62,24 @@ impl WindowsDriver {
                 BackendSignal::Shutdown => break,
             }
         }
+    }
+}
+
+/// Confirm first-add placement when the icon rectangle becomes queryable:
+/// cache it and flip the still-unplaced `Registering` state to `Available`
+/// (notifying the host). Hiding never changes availability, so an
+/// `Unavailable` state is not flipped here.
+fn confirm_placement(shared: &Arc<RuntimeShared>, rect: Option<TrayRect>) {
+    let Some(rect) = rect else {
+        return;
+    };
+    shared.store_rect(Some(rect));
+    if shared.availability() == TrayAvailability::Registering {
+        crate::runtime::set_availability_and_notify(
+            shared,
+            &shared.event_sender(),
+            TrayAvailability::Available,
+        );
     }
 }
 
@@ -347,16 +371,24 @@ pub(crate) fn create_backend(
         .build()
         .map_err(|e| crate::runtime::native_error(e))?;
 
-    // `NIM_ADD` already succeeded synchronously; reflect that in the
-    // availability state before returning. Reporting it from the bridge
-    // task's first poll would let `Tray::is_available()` keep answering the
-    // initial `Registering` state to startup-time callers, because spawned
-    // tasks only run once the event loop starts — after the `run` closure.
-    crate::runtime::set_availability_and_notify(
-        &shared,
-        &tx,
-        crate::error::TrayAvailability::Available,
-    );
+    // `NIM_ADD` already succeeded synchronously. Judge first-add visibility
+    // with a one-shot rectangle query before returning: `Some` means the shell
+    // actually placed the icon (`Available`); `None` means it only accepted
+    // the registration — the state stays `Registering` until a re-show
+    // (`set_visible(true)`) or the first event carrying a rectangle flips it.
+    // Judging here, synchronously, keeps startup-time `is_available()`
+    // answers accurate: spawned bridge tasks only run after the `run`
+    // closure. No periodic polling in the library.
+    let placed = tray.rect();
+    let availability = if placed.is_some() {
+        TrayAvailability::Available
+    } else {
+        TrayAvailability::Registering
+    };
+    crate::runtime::set_availability_and_notify(&shared, &tx, availability);
+    if let Some(rect) = placed {
+        shared.store_rect(convert_rect(rect));
+    }
 
     let backend = WindowsBackend {
         tray,
@@ -382,7 +414,14 @@ impl TrayBackend for WindowsBackend {
         }
         self.tray
             .set_visible(visible)
-            .map_err(|e| crate::runtime::native_error(e))
+            .map_err(|e| crate::runtime::native_error(e))?;
+        // A re-show is the documented workaround for a swallowed first
+        // `NIM_ADD`: re-query placement once so the availability state follows
+        // the icon. Hiding never changes availability.
+        if visible {
+            confirm_placement(&self.shared, self.tray.rect().and_then(convert_rect));
+        }
+        Ok(())
     }
 
     fn set_icon(&self, icon: Option<TrayIcon>) -> Result<(), TrayError> {

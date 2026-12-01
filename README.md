@@ -105,11 +105,12 @@ module. When the host goes away (extension toggle, shell restart) the tray
 reports `Unavailable` but stays registered — the icon re-registers when the
 host is back, no application restart needed.
 
-Two Linux contract notes, expanded in
-`docs/archive/linux-wayland-limitations.md`: the `position` carried by Linux
-events is the StatusNotifierItem activation *hint* — many hosts, especially on
-Wayland, send `(0, 0)` — and the scale factor there is always the nominal
-`1.0`; the icon rectangle is never reported (`Tray::rect()` returns `None`).
+Platform contracts, expanded in
+`docs/archive/platform-limitations.md`: on Linux the `position` is the
+StatusNotifierItem activation *hint* — many hosts, especially on Wayland,
+send `(0, 0)` — with nominal scale `1.0` and no icon rectangle
+(`Tray::rect()` returns `None`); on Windows accepted is not placed
+(`rect()` distinguishes it); on macOS activation carries no rectangle.
 
 ## Examples
 
@@ -131,7 +132,7 @@ cargo run -p tray_probe
 
 `examples/tray_matrix` runs scripted verification scenarios against the real
 desktop session, one per platform behavior documented in
-`docs/archive/linux-wayland-limitations.md` — event hints, watcher
+`docs/archive/platform-limitations.md` — event hints, watcher
 offline/online recovery (`--expect-flip <secs>` exits non-zero when the
 `Unavailable → Available` flip never happens), live `set_*`/`bind_menu`
 updates, `LeftClick::Menu` + `show_menu()` probe, `request_attention`, and

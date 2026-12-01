@@ -74,7 +74,7 @@ tray-host-gpui = { version = "0.1", default-features = false, features = ["gpui-
 
 Linux 上菜单由桌面 shell 绘制，因此只有会话提供 StatusNotifierItem host 时托盘图标才会出现。协议走 session D-Bus，同一份代码同时服务 Wayland 与 X11：KDE Plasma 原生托管托盘；GNOME 需要 AppIndicator 扩展；wlroots 合成器（Hyprland、Sway 等）需要提供 SNI host 的面板，如 waybar 的 `tray` 模块。当 host 消失（扩展开关、shell 重启），托盘报告 `Unavailable` 但保持注册——host 回来后图标自动重新注册，无需重启应用。
 
-两条 Linux 契约说明，详见 `docs/archive/linux-wayland-limitations.md`：Linux 事件携带的 `position` 是 StatusNotifierItem 激活*提示*——许多 host（尤其 Wayland 上）发送 `(0, 0)`——那里的缩放因子恒为标称 `1.0`；图标矩形永不上报（`Tray::rect()` 返回 `None`）。
+平台契约详见 `docs/archive/platform-limitations.md`：Linux 事件 `position` 是激活*提示*（尤其 Wayland 上多为 `(0, 0)`），缩放因子恒为标称 `1.0` 且无矩形上报；Windows 上接受不等于落位（以 `rect()` 区分）；macOS 激活不带矩形。
 
 ## 示例
 
@@ -90,7 +90,7 @@ cargo run -p tray-gpui-examples --bin tray_demo
 cargo run -p tray_probe
 ```
 
-`examples/tray_matrix` 针对真实桌面会话运行脚本化验证场景，每个场景对应 `docs/archive/linux-wayland-limitations.md` 中的一条平台行为——事件提示、watcher 离线/在线恢复（`--expect-flip <secs>` 在 `Unavailable → Available` 翻转始终不发生时以非零退出）、`set_*`/`bind_menu` 实时更新、`LeftClick::Menu` + `show_menu()` 探针、`request_attention`，以及确定性的 `remove()`：
+`examples/tray_matrix` 针对真实桌面会话运行脚本化验证场景，每个场景对应 `docs/archive/platform-limitations.md` 中的一条平台行为——事件提示、watcher 离线/在线恢复（`--expect-flip <secs>` 在 `Unavailable → Available` 翻转始终不发生时以非零退出）、`set_*`/`bind_menu` 实时更新、`LeftClick::Menu` + `show_menu()` 探针、`request_attention`，以及确定性的 `remove()`：
 
 ```bash
 cargo run -p tray-gpui-examples --bin tray_matrix -- events

@@ -125,7 +125,7 @@ fn convert_icon_event(event: TrayIconEvent) -> Option<(String, TrayEvent)> {
         } => Some((
             id.0.clone(),
             TrayEvent::Activated {
-                button: convert_button(button)?,
+                button: convert_button(button),
                 state: convert_state(button_state),
                 position: convert_position(position),
                 rect: convert_rect(rect),
@@ -145,12 +145,11 @@ fn convert_icon_event(event: TrayIconEvent) -> Option<(String, TrayEvent)> {
     }
 }
 
-fn convert_button(button: MouseButton) -> Option<TrayButton> {
+fn convert_button(button: MouseButton) -> TrayButton {
     match button {
-        MouseButton::Left => Some(TrayButton::Left),
-        MouseButton::Right => Some(TrayButton::Right),
-        MouseButton::Middle => Some(TrayButton::Middle),
-        _ => None,
+        MouseButton::Left => TrayButton::Left,
+        MouseButton::Right => TrayButton::Right,
+        MouseButton::Middle => TrayButton::Middle,
     }
 }
 

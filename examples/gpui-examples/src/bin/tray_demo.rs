@@ -15,6 +15,7 @@ actions!(tray_demo, [ShowWindow, ToggleAutoStart, Quit]);
 struct DemoState {
     auto_start: bool,
     main_window: std::sync::Mutex<Option<AnyWindowHandle>>,
+    tray_events: std::sync::Mutex<Vec<Subscription>>,
 }
 
 impl gpui::Global for DemoState {}
@@ -104,6 +105,19 @@ fn main() {
             m.action(Quit, "Quit");
         }))
         .expect("failed to set menu");
+
+        // Log raw clicks so left/right/middle can be told apart; the menu
+        // itself still opens natively on right click on every platform.
+        let sub = tray.on_event(cx, |ev, _cx| {
+            if let TrayEvent::Activated { button, state, .. } = ev {
+                println!("tray click: button={button:?} state={state:?}");
+            }
+        });
+        cx.global::<DemoState>()
+            .tray_events
+            .lock()
+            .unwrap()
+            .push(sub);
 
         let window = gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
             cx.new(|_| DemoApp)

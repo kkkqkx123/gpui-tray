@@ -165,7 +165,7 @@ fn scenario_events(cx: &mut App) {
     print_instructions(&[
         "left/middle click, scroll, open the menu: each stdout line is one \
          TrayEvent with the RAW host hint — (0,0) is normal on many Wayland \
-         hosts (docs/archive/linux-wayland-limitations.md)",
+         hosts (docs/archive/platform-limitations.md)",
         "two rapid left clicks must produce two Activated lines (SNI has no \
          double-click signal)",
         "menu items must dispatch, submenu entries included",

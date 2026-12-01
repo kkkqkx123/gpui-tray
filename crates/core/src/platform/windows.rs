@@ -132,11 +132,14 @@ fn convert_icon_event(event: TrayIconEvent) -> Option<(String, TrayEvent)> {
             },
         )),
         TrayIconEvent::DoubleClick {
-            id, position, rect, ..
+            id,
+            button,
+            position,
+            rect,
         } => Some((
             id.0.clone(),
             TrayEvent::DoubleClicked {
-                button: TrayButton::Left,
+                button: convert_button(button),
                 position: convert_position(position),
                 rect: convert_rect(rect),
             },

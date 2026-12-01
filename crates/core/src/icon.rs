@@ -17,14 +17,30 @@ impl TrayIconImage {
     /// Build an image from raw sRGBA bytes.
     ///
     /// The byte length must be `width * height * 4`; malformed input is
-    /// rejected here instead of deep inside a platform backend.
+    /// rejected here instead of deep inside a platform backend. The failure
+    /// shape mirrors the classic byte-count versus dimensions split so
+    /// callers can tell truncated data from a wrong size.
     pub fn new(width: u32, height: u32, scale: u8, rgba: Vec<u8>) -> Result<Self, TrayError> {
-        let expected = width as usize * height as usize * 4;
-        if rgba.len() != expected {
+        if scale == 0 {
+            return Err(TrayError::InvalidIcon(
+                format!("scale must be at least 1, got {scale}").into(),
+            ));
+        }
+        if !rgba.len().is_multiple_of(4) {
             return Err(TrayError::InvalidIcon(
                 format!(
-                    "expected {expected} bytes for {width}x{height}@{scale}x, got {}",
+                    "length of `rgba` ({}) isn't divisible by 4, cannot decode as 32bpp sRGBA",
                     rgba.len()
+                )
+                .into(),
+            ));
+        }
+        let pixel_count = rgba.len() / 4;
+        if pixel_count != (width as usize) * (height as usize) {
+            return Err(TrayError::InvalidIcon(
+                format!(
+                    "dimensions {width}x{height} need {} pixels, got {pixel_count}",
+                    width as usize * height as usize,
                 )
                 .into(),
             ));
@@ -192,6 +208,16 @@ mod tests {
     fn image_rejects_bad_length() {
         assert!(TrayIconImage::new(2, 2, 1, vec![0; 15]).is_err());
         assert!(TrayIconImage::new(2, 2, 1, vec![0; 16]).is_ok());
+    }
+
+    #[test]
+    fn image_rejects_zero_scale() {
+        assert!(TrayIconImage::new(2, 2, 0, vec![0; 16]).is_err());
+    }
+
+    #[test]
+    fn image_rejects_dimension_mismatch() {
+        assert!(TrayIconImage::new(2, 2, 1, vec![0; 4]).is_err());
     }
 
     #[test]

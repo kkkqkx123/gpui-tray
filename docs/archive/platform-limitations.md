@@ -25,7 +25,9 @@ status-area protocols. SNI over D-Bus is therefore not one option among many
   headless sessions have no bus at all. `Tray::availability()` reports this
   honestly (`Registering` → `Available` / `Unavailable`) and never blocks
   startup. `tray_probe` distinguishes no bus (`Dbus`), no watcher
-  (`Watcher`), and watcher without host (`WontShow`).
+  (`Watcher`), and watcher without host (`WontShow`); the per-compositor
+  requirements behind those three shapes live in
+  `docs/archive/linux-compositor-hosts.md`.
 - The SNI `Activate` x/y pair is a hint, not an anchor. Many hosts —
   especially on Wayland — send `(0, 0)`, no monitor scale is ever reported
   so the scale factor is always the nominal `1.0`, and there is no icon

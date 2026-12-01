@@ -1,4 +1,4 @@
-//! Minimal tray probe: bypasses gpui-tray entirely to isolate platform tray
+//! Minimal tray probe: bypasses tray-host-gpui entirely to isolate platform tray
 //! failures from the tray crate's own bridging.
 //!
 //! On Windows the probe drives `tray-icon` (`Shell_NotifyIcon`):
@@ -7,19 +7,19 @@
 //! cargo run -p tray_probe               # plain registration, 30s pump
 //! cargo run -p tray_probe -- 10         # 10s variant
 //! cargo run -p tray_probe -- 30 --renotify
-//! cargo run -p tray_probe -- 15 --full          # all gpui-tray builder suspects
+//! cargo run -p tray_probe -- 15 --full          # all tray-host-gpui builder suspects
 //! cargo run -p tray_probe -- 15 --menu         # only the muda menu attach
 //! ```
 //!
 //! Every few seconds it reads `TrayIcon::rect()` (a
 //! `Shell_NotifyIconGetRect` query): `None` means the shell accepted
 //! `NIM_ADD` but has not actually placed the icon anywhere — the exact
-//! "registered but invisible" state observed with gpui-tray. `--renotify`
+//! "registered but invisible" state observed with tray-host-gpui. `--renotify`
 //! then hides and re-shows the icon (`NIM_MODIFY`), the standard workaround
 //! for a swallowed first `NIM_ADD`.
 //!
 //! On Linux the probe drives `ksni` (StatusNotifierItem over the session
-//! D-Bus — the same path gpui-tray uses on Wayland and X11 alike):
+//! D-Bus — the same path tray-host-gpui uses on Wayland and X11 alike):
 //!
 //! ```sh
 //! cargo run -p tray_probe               # register, pump host signals for 30s
@@ -63,8 +63,8 @@ mod probe {
         }
         let icon = Icon::from_rgba(rgba, 32, 32).expect("icon");
 
-        let mut builder = TrayIconBuilder::new().with_icon(icon).with_tooltip("gpui-tray probe");
-        // Suspect flags mirroring gpui-tray's create_backend builder chain.
+        let mut builder = TrayIconBuilder::new().with_icon(icon).with_tooltip("tray-host-gpui probe");
+        // Suspect flags mirroring tray-host-gpui's create_backend builder chain.
         if id {
             builder = builder.with_id("probe.tray");
         }
@@ -81,7 +81,7 @@ mod probe {
             .build()
             .expect("probe: Shell_NotifyIconW(NIM_ADD) failed");
 
-        println!("probe: NIM_ADD returned success; check the tray (expand ^) for 'gpui-tray probe'.");
+        println!("probe: NIM_ADD returned success; check the tray (expand ^) for 'tray-host-gpui probe'.");
         println!("probe: pumping messages for {seconds}s; printing TrayIcon::rect() every 3s.");
 
         let start = Instant::now();
@@ -109,7 +109,7 @@ mod probe {
                     }
                 }
                 // Pump this thread's messages so the hidden tray window stays
-                // responsive — this is the half gpui-tray relies on gpui for.
+                // responsive — this is the half tray-host-gpui relies on gpui for.
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
@@ -137,11 +137,11 @@ mod probe {
         const MENU_ON_ACTIVATE: bool = false;
 
         fn id(&self) -> String {
-            "gpui-tray.probe".to_string()
+            "tray-host-gpui.probe".to_string()
         }
 
         fn title(&self) -> String {
-            "gpui-tray probe".to_string()
+            "tray-host-gpui probe".to_string()
         }
 
         fn icon_name(&self) -> String {
@@ -166,7 +166,7 @@ mod probe {
             ToolTip {
                 icon_name: String::new(),
                 icon_pixmap: Vec::new(),
-                title: "gpui-tray probe".to_string(),
+                title: "tray-host-gpui probe".to_string(),
                 description: "tray_probe example".to_string(),
             }
         }
@@ -235,7 +235,7 @@ mod probe {
                 Ok(handle) => {
                     println!(
                         "probe: registered ({nameless_mode}); watch the tray host for \
-                         'gpui-tray probe' for {seconds}s — left/middle click, scroll, \
+                         'tray-host-gpui probe' for {seconds}s — left/middle click, scroll, \
                          and open the menu to exercise the signals.",
                         nameless_mode = if nameless {
                             "without a well-known bus name"

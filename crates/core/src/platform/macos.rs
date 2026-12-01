@@ -19,15 +19,14 @@ use objc2_app_kit::{
 use objc2_foundation::{NSSize, NSString};
 
 use flume::Sender;
-use gpui::{App, AsyncApp, Keystroke, Modifiers, SharedString};
 
 use crate::backend::TrayBackend;
 use crate::error::TrayError;
 use crate::event::{TrayButton, TrayButtonState, TrayEvent};
 use crate::icon::TrayIcon;
-use crate::menu::{ResolvedEntry, ResolvedMenu, TrayItemId};
-use crate::options::TrayOptions;
-use crate::runtime::{route_event, BackendSignal, RuntimeShared};
+use crate::menu::{ResolvedEntry, ResolvedMenu, TrayAccelerator, TrayItemId};
+use crate::options::{LeftClick, TrayOptions};
+use crate::runtime::{BackendSignal, RuntimeShared};
 
 /// The instance variables of the click handler.
 struct MacHandlerIvars {
@@ -77,13 +76,34 @@ impl MacHandler {
     }
 }
 
-pub struct MacBackend {
+pub(crate) struct MacBackend {
     status_item: Retained<NSStatusItem>,
     handler: Retained<MacHandler>,
     shared: Arc<RuntimeShared>,
-    // Held so the bridge task lives as long as the backend; dropped when the
-    // backend is dropped, which cancels the loop.
-    _bridge: gpui::Task<()>,
+}
+
+/// The backend's event loop: native events forwarded into the host channel
+/// for dispatch.
+pub(crate) struct MacDriver {
+    shared: Arc<RuntimeShared>,
+    rx: flume::Receiver<BackendSignal>,
+    host_tx: flume::Sender<TrayEvent>,
+}
+
+impl MacDriver {
+    pub(crate) async fn run(self) {
+        while let Ok(signal) = self.rx.recv_async().await {
+            if self.shared.is_closed() {
+                break;
+            }
+            match signal {
+                BackendSignal::Event(event) => {
+                    let _ = self.host_tx.send(event);
+                }
+                BackendSignal::Refresh | BackendSignal::Shutdown => break,
+            }
+        }
+    }
 }
 
 /// Convert sRGBA bytes into an `NSImage` sized in logical points.
@@ -155,13 +175,13 @@ fn fill_menu(
                 submenu.setAutoenablesItems(false);
                 fill_menu(&submenu, &sub.entries(), handler, mtm);
                 let parent = NSMenuItem::new(mtm);
-                parent.setTitle(&NSString::from_str(sub.label().as_ref()));
+                parent.setTitle(&NSString::from_str(sub.label()));
                 parent.setSubmenu(Some(&submenu));
                 ns_menu.addItem(&parent);
             }
             ResolvedEntry::Item(item) => {
                 let mi = NSMenuItem::new(mtm);
-                mi.setTitle(&NSString::from_str(item.label().as_ref()));
+                mi.setTitle(&NSString::from_str(item.label()));
                 mi.setEnabled(item.is_enabled());
                 match item.checked() {
                     Some(true) => mi.setState(NSControlStateValueOn),
@@ -187,30 +207,30 @@ fn fill_menu(
     }
 }
 
-/// Map a GPUI `Keystroke` to an AppKit key equivalent.
-fn key_equivalent(k: &Keystroke) -> (String, objc2_app_kit::NSEventModifierFlags) {
-    let modifiers: Modifiers = k.modifiers;
+/// Map a menu accelerator to an AppKit key equivalent.
+fn key_equivalent(accelerator: &TrayAccelerator) -> (String, objc2_app_kit::NSEventModifierFlags) {
+    let modifiers = accelerator.modifiers();
     let mut flags = objc2_app_kit::NSEventModifierFlags(0);
-    if modifiers.control {
+    if modifiers.control() {
         flags |= objc2_app_kit::NSEventModifierFlags::Control;
     }
-    if modifiers.alt {
+    if modifiers.alt() {
         flags |= objc2_app_kit::NSEventModifierFlags::Option;
     }
-    if modifiers.shift {
+    if modifiers.shift() {
         flags |= objc2_app_kit::NSEventModifierFlags::Shift;
     }
-    if modifiers.platform {
+    if modifiers.platform() {
         flags |= objc2_app_kit::NSEventModifierFlags::Command;
     }
-    (k.key.to_lowercase(), flags)
+    (accelerator.key().to_lowercase(), flags)
 }
 
-pub fn create_backend(
-    cx: &mut App,
+pub(crate) fn create_backend(
     options: &TrayOptions,
     shared: Arc<RuntimeShared>,
-) -> Result<MacBackend, TrayError> {
+    host_tx: flume::Sender<TrayEvent>,
+) -> Result<(MacBackend, MacDriver), TrayError> {
     let Some(mtm) = MainThreadMarker::new() else {
         return Err(TrayError::WrongThread);
     };
@@ -221,25 +241,6 @@ pub fn create_backend(
 
     let handler = MacHandler::new(tx);
 
-    let app = cx.to_async();
-    let shared_task = Arc::clone(&shared);
-    let bridge = cx.spawn(move |_cx: &mut AsyncApp| {
-        let app = app.clone();
-        let shared = shared_task;
-        let rx = rx;
-        async move {
-            while let Ok(signal) = rx.recv_async().await {
-                if shared.is_closed() {
-                    break;
-                }
-                match signal {
-                    BackendSignal::Event(event) => route_event(&shared, &app, event),
-                    BackendSignal::Refresh | BackendSignal::Shutdown => break,
-                }
-            }
-        }
-    });
-
     // Availability is decided at creation; the menu bar always has room.
     shared.set_availability(crate::error::TrayAvailability::Available);
 
@@ -249,25 +250,25 @@ pub fn create_backend(
     }
     if let Some(tooltip) = options.tooltip() {
         if let Some(button) = status_item.button(mtm) {
-            button.setToolTip(Some(&NSString::from_str(tooltip.as_ref())));
+            button.setToolTip(Some(&NSString::from_str(tooltip)));
         }
     }
     if let Some(title) = options.title() {
         if let Some(button) = status_item.button(mtm) {
-            button.setTitle(&NSString::from_str(title.as_ref()));
+            button.setTitle(&NSString::from_str(title));
         }
     }
 
     // Wire the left-click behavior.
     let menu = build_menu(&ResolvedMenu::empty(), &handler, mtm);
-    match &options.left_click {
-        crate::LeftClick::Menu => {
+    match options.left_click() {
+        LeftClick::Menu => {
             status_item.setMenu(Some(&menu));
         }
-        crate::LeftClick::None => {
+        LeftClick::None => {
             status_item.setMenu(None);
         }
-        crate::LeftClick::Action(_) => {
+        LeftClick::Dispatch => {
             status_item.setMenu(None);
             if let Some(button) = status_item.button(mtm) {
                 // SAFETY: the handler outlives the status item.
@@ -280,12 +281,17 @@ pub fn create_backend(
         }
     }
 
-    Ok(MacBackend {
+    let backend = MacBackend {
         status_item,
         handler,
+        shared: Arc::clone(&shared),
+    };
+    let driver = MacDriver {
         shared,
-        _bridge: bridge,
-    })
+        rx,
+        host_tx,
+    };
+    Ok((backend, driver))
 }
 
 fn set_icon_impl(status_item: &NSStatusItem, icon: Option<&TrayIcon>) -> Result<(), TrayError> {
@@ -329,15 +335,24 @@ impl TrayBackend for MacBackend {
     }
 
     fn set_visible(&self, visible: bool) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         self.status_item.setVisible(visible);
         Ok(())
     }
 
     fn set_icon(&self, icon: Option<TrayIcon>) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         set_icon_impl(&self.status_item, icon.as_ref())
     }
 
-    fn set_tooltip(&self, tooltip: Option<SharedString>) -> Result<(), TrayError> {
+    fn set_tooltip(&self, tooltip: Option<String>) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         let Some(mtm) = MainThreadMarker::new() else {
             return Err(TrayError::WrongThread);
         };
@@ -345,13 +360,16 @@ impl TrayBackend for MacBackend {
             return Err(TrayError::Native("status item has no button".into()));
         };
         match tooltip {
-            Some(tip) => button.setToolTip(Some(&NSString::from_str(tip.as_ref()))),
+            Some(tip) => button.setToolTip(Some(&NSString::from_str(tip.as_str()))),
             None => button.setToolTip(None),
         }
         Ok(())
     }
 
-    fn set_title(&self, title: Option<SharedString>) -> Result<(), TrayError> {
+    fn set_title(&self, title: Option<String>) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         let Some(mtm) = MainThreadMarker::new() else {
             return Err(TrayError::WrongThread);
         };
@@ -359,13 +377,16 @@ impl TrayBackend for MacBackend {
             return Err(TrayError::Native("status item has no button".into()));
         };
         match title {
-            Some(t) => button.setTitle(&NSString::from_str(t.as_ref())),
+            Some(t) => button.setTitle(&NSString::from_str(t.as_str())),
             None => button.setTitle(&NSString::from_str("")),
         }
         Ok(())
     }
 
     fn set_menu(&self, menu: &ResolvedMenu) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         let Some(mtm) = MainThreadMarker::new() else {
             return Err(TrayError::WrongThread);
         };
@@ -386,6 +407,5 @@ impl TrayBackend for MacBackend {
 
     fn shutdown(&self) {
         NSStatusBar::systemStatusBar().removeStatusItem(&self.status_item);
-        self.shared.clear_handlers();
     }
 }

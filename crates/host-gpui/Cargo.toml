@@ -1,0 +1,26 @@
+[package]
+name = "tray-host-gpui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "GPUI host adapter for the framework-free tray core"
+
+[features]
+default = ["gpui-kit"]
+# Select exactly one GPUI flavor; `lib.rs` rejects any other combination.
+gpui-kit = ["dep:gpui-kit-backend"]
+gpui-fast = ["dep:gpui-fast-backend"]
+
+[dependencies]
+tray-core.workspace = true
+flume.workspace = true
+parking_lot.workspace = true
+# These packages also name their Rust library `gpui`, so use explicit aliases.
+gpui-kit-backend = { workspace = true, optional = true }
+gpui-fast-backend = { workspace = true, optional = true }
+
+[dev-dependencies]
+static_assertions.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 //! Tray icon models: multi-scale bitmaps, template marking and named icons.
 
-use gpui::SharedString;
+
 
 use crate::error::TrayError;
 
@@ -142,12 +142,12 @@ impl TrayIconBitmapBuilder {
 /// A named (theme) icon, resolved by the platform.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayIconName {
-    name: SharedString,
+    name: String,
 }
 
 impl TrayIconName {
     /// Create a named icon reference.
-    pub fn new(name: impl Into<SharedString>) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into() }
     }
 

@@ -10,7 +10,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use gpui::{App, AsyncApp, Keystroke, Modifiers, SharedString};
 use parking_lot::Mutex;
 use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers as MudaModifiers};
 use tray_icon::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
@@ -20,18 +19,44 @@ use crate::backend::TrayBackend;
 use crate::error::TrayError;
 use crate::event::{TrayButton, TrayButtonState, TrayEvent, TrayRect};
 use crate::icon::TrayIcon;
-use crate::menu::{ResolvedEntry, ResolvedMenu, TrayItemId};
-use crate::options::{TrayId, TrayOptions};
-use crate::runtime::{route_event, make_rect, BackendSignal, RuntimeShared};
+use crate::menu::{ResolvedEntry, ResolvedMenu, TrayAccelerator, TrayItemId};
+use crate::options::{LeftClick, TrayId, TrayOptions};
+use crate::runtime::{make_rect, BackendSignal, RuntimeShared};
 
-pub struct WindowsBackend {
+pub(crate) struct WindowsBackend {
     tray: NativeTrayIcon,
     tray_id: TrayId,
-    // Held so the bridge task lives as long as the backend; dropped when the
-    // backend is dropped, which cancels the loop.
-    _bridge: gpui::Task<()>,
-    #[allow(dead_code)]
     shared: Arc<RuntimeShared>,
+}
+
+/// The backend's event loop: native events forwarded into the host channel
+/// for dispatch, with the icon rectangle cached on the shared state.
+pub(crate) struct WindowsDriver {
+    shared: Arc<RuntimeShared>,
+    rx: flume::Receiver<BackendSignal>,
+    host_tx: flume::Sender<TrayEvent>,
+}
+
+impl WindowsDriver {
+    pub(crate) async fn run(self) {
+        while let Ok(signal) = self.rx.recv_async().await {
+            if self.shared.is_closed() {
+                break;
+            }
+            match signal {
+                BackendSignal::Event(event) => {
+                    if let TrayEvent::Activated { rect, .. } = &event {
+                        self.shared.store_rect(*rect);
+                    }
+                    let _ = self.host_tx.send(event);
+                }
+                // Windows applies state changes synchronously; no pump is
+                // needed. A shutdown signal ends the loop.
+                BackendSignal::Refresh => {}
+                BackendSignal::Shutdown => break,
+            }
+        }
+    }
 }
 
 /// Registry of the runtimes that receive global menu/tray events, keyed by
@@ -183,7 +208,7 @@ fn fill_menu(sink: &dyn MenuSink, tray_id: &str, entries: &[ResolvedEntry]) {
             ResolvedEntry::Submenu(sub) => {
                 // Submenus do not carry their own stable id; the item ids
                 // inside them already route through the tray prefix.
-                let submenu = Submenu::new(sub.label().as_ref(), true);
+                let submenu = Submenu::new(sub.label(), true);
                 fill_menu(&submenu, tray_id, sub.entries());
                 sink.push(&submenu);
             }
@@ -193,14 +218,14 @@ fn fill_menu(sink: &dyn MenuSink, tray_id: &str, entries: &[ResolvedEntry]) {
                 match item.checked() {
                     Some(checked) => sink.push(&CheckMenuItem::with_id(
                         id,
-                        item.label().as_ref(),
+                        item.label(),
                         item.is_enabled(),
                         checked,
                         accelerator,
                     )),
                     None => sink.push(&MenuItem::with_id(
                         id,
-                        item.label().as_ref(),
+                        item.label(),
                         item.is_enabled(),
                         accelerator,
                     )),
@@ -210,23 +235,23 @@ fn fill_menu(sink: &dyn MenuSink, tray_id: &str, entries: &[ResolvedEntry]) {
     }
 }
 
-/// Map a GPUI `Keystroke` to a muda `Accelerator` for display in the menu.
-fn accelerator_of(k: &Keystroke) -> Option<Accelerator> {
-    let modifiers: Modifiers = k.modifiers;
+/// Map a menu accelerator to a muda `Accelerator` for display in the menu.
+fn accelerator_of(accelerator: &TrayAccelerator) -> Option<Accelerator> {
+    let modifiers = accelerator.modifiers();
     let mut mods = MudaModifiers::empty();
-    if modifiers.control {
+    if modifiers.control() {
         mods |= MudaModifiers::CONTROL;
     }
-    if modifiers.alt {
+    if modifiers.alt() {
         mods |= MudaModifiers::ALT;
     }
-    if modifiers.shift {
+    if modifiers.shift() {
         mods |= MudaModifiers::SHIFT;
     }
-    if modifiers.platform {
+    if modifiers.platform() {
         mods |= MudaModifiers::SUPER;
     }
-    let code = muda_key_code(&k.key)?;
+    let code = muda_key_code(accelerator.key())?;
     Some(Accelerator::new(Some(mods), code))
 }
 
@@ -283,11 +308,11 @@ fn muda_key_code(key: &str) -> Option<Code> {
     }
 }
 
-pub fn create_backend(
-    cx: &mut App,
+pub(crate) fn create_backend(
     options: &TrayOptions,
     shared: Arc<RuntimeShared>,
-) -> Result<WindowsBackend, TrayError> {
+    host_tx: flume::Sender<TrayEvent>,
+) -> Result<(WindowsBackend, WindowsDriver), TrayError> {
     ensure_pumps();
 
     let (tx, rx) = flume::unbounded::<BackendSignal>();
@@ -296,7 +321,7 @@ pub fn create_backend(
     // Register in the global router before any native event can fire.
     router().lock().insert(options.id().as_str().to_string(), Arc::clone(&shared));
 
-    let menu_on_left_click = matches!(options.left_click(), crate::LeftClick::Menu);
+    let menu_on_left_click = matches!(options.left_click(), LeftClick::Menu);
     let tray_menu = build_menu(options.id().as_str(), &ResolvedMenu::empty());
     let mut builder = TrayIconBuilder::new()
         .with_id(options.id().as_str())
@@ -331,39 +356,17 @@ pub fn create_backend(
         crate::error::TrayAvailability::Available,
     );
 
-    let app = cx.to_async();
-    let shared_task = Arc::clone(&shared);
-    let bridge = cx.spawn(move |_cx: &mut AsyncApp| {
-        let app = app.clone();
-        let shared = shared_task;
-        let rx = rx;
-        async move {
-            while let Ok(signal) = rx.recv_async().await {
-                if shared.is_closed() {
-                    break;
-                }
-                match signal {
-                    BackendSignal::Event(event) => {
-                        if let TrayEvent::Activated { rect, .. } = &event {
-                            shared.store_rect(*rect);
-                        }
-                        route_event(&shared, &app, event);
-                    }
-                    // Windows applies state changes synchronously; no pump is
-                    // needed. A shutdown signal ends the loop.
-                    BackendSignal::Refresh => {}
-                    BackendSignal::Shutdown => break,
-                }
-            }
-        }
-    });
-
-    Ok(WindowsBackend {
+    let backend = WindowsBackend {
         tray,
         tray_id: options.id().clone(),
-        _bridge: bridge,
+        shared: Arc::clone(&shared),
+    };
+    let driver = WindowsDriver {
         shared,
-    })
+        rx,
+        host_tx,
+    };
+    Ok((backend, driver))
 }
 
 impl TrayBackend for WindowsBackend {
@@ -372,12 +375,18 @@ impl TrayBackend for WindowsBackend {
     }
 
     fn set_visible(&self, visible: bool) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         self.tray
             .set_visible(visible)
             .map_err(|e| crate::runtime::native_error(e))
     }
 
     fn set_icon(&self, icon: Option<TrayIcon>) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         // `tray-icon`'s `Icon::from_rgba` receives RGBA; an earlier comment
         // claiming BGRA was wrong.
         let converted = match icon {
@@ -404,24 +413,36 @@ impl TrayBackend for WindowsBackend {
             .map_err(|e| crate::runtime::native_error(e))
     }
 
-    fn set_tooltip(&self, tooltip: Option<SharedString>) -> Result<(), TrayError> {
+    fn set_tooltip(&self, tooltip: Option<String>) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         self.tray
-            .set_tooltip(tooltip.map(|t| t.to_string()))
+            .set_tooltip(tooltip)
             .map_err(|e| crate::runtime::native_error(e))
     }
 
-    fn set_title(&self, title: Option<SharedString>) -> Result<(), TrayError> {
-        self.tray.set_title(title.map(|t| t.to_string()));
+    fn set_title(&self, title: Option<String>) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
+        self.tray.set_title(title);
         Ok(())
     }
 
     fn set_menu(&self, menu: &ResolvedMenu) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         let native = build_menu(self.tray_id.as_str(), menu);
         self.tray.set_menu(Some(Box::new(native)));
         Ok(())
     }
 
     fn show_menu(&self) -> Result<(), TrayError> {
+        if self.shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         // tray-icon 0.20 offers no programmatic menu popup on Windows.
         Err(TrayError::UnsupportedPlatform)
     }
@@ -433,6 +454,5 @@ impl TrayBackend for WindowsBackend {
     fn shutdown(&self) {
         let _ = self.tray.set_visible(false);
         router().lock().remove(self.tray_id.as_str());
-        self.shared.clear_handlers();
     }
 }

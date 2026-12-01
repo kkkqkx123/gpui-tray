@@ -1,0 +1,25 @@
+[package]
+name = "tray-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Framework-free system tray / menu-bar icon model and platform backends"
+
+[dependencies]
+flume.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tray-icon.workspace = true
+
+[lints]
+workspace = true

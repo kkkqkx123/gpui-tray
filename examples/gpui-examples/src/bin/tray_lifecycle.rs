@@ -1,9 +1,9 @@
-//! Manual verification for the `gpui-tray` window lifecycle paths.
+//! Manual verification for the tray window lifecycle paths.
 //!
 //! ```sh
-//! cargo run -p tray_lifecycle -- hide-to-tray   # closing the window hides the app; the tray restores it
-//! cargo run -p tray_lifecycle -- pure-tray      # no initial window; the tray menu opens one
-//! cargo run -p tray_lifecycle -- icon-update    # the tray icon alternates every second
+//! cargo run -p tray-gpui-examples --bin tray_lifecycle -- hide-to-tray   # closing the window hides the app; the tray restores it
+//! cargo run -p tray-gpui-examples --bin tray_lifecycle -- pure-tray      # no initial window; the tray menu opens one
+//! cargo run -p tray-gpui-examples --bin tray_lifecycle -- icon-update    # the tray icon alternates every second
 //! ```
 //!
 //! Each mode opens a window that states what to verify; follow
@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui_kit::*;
-use gpui_tray::*;
+use tray_host_gpui::*;
 
 actions!(tray_lifecycle, [ShowWindow, Quit]);
 

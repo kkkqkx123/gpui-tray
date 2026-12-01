@@ -1,7 +1,5 @@
 //! The platform-agnostic backend trait every tray implementation satisfies.
 
-use gpui::SharedString;
-
 use crate::error::TrayError;
 use crate::icon::TrayIcon;
 use crate::menu::ResolvedMenu;
@@ -24,12 +22,12 @@ pub trait TrayBackend {
     fn set_icon(&self, icon: Option<TrayIcon>) -> Result<(), TrayError>;
 
     /// Set the hover tooltip text (or clear it with `None`).
-    fn set_tooltip(&self, tooltip: Option<SharedString>) -> Result<(), TrayError>;
+    fn set_tooltip(&self, tooltip: Option<String>) -> Result<(), TrayError>;
 
     /// Set the text shown next to the icon where the platform supports it
     /// (Linux, macOS); unsupported platforms report
     /// [`TrayError::UnsupportedPlatform`].
-    fn set_title(&self, title: Option<SharedString>) -> Result<(), TrayError>;
+    fn set_title(&self, title: Option<String>) -> Result<(), TrayError>;
 
     /// Replace the menu with a resolved snapshot. Dispatch handlers are
     /// already stored in the runtime; backends only receive render data.

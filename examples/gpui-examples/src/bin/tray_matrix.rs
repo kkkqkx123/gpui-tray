@@ -3,12 +3,12 @@
 //! known platform behavior, each printing timestamped transitions to stdout.
 //!
 //! ```sh
-//! cargo run -p tray_matrix -- events
-//! cargo run -p tray_matrix -- recovery --expect-flip 60
-//! cargo run -p tray_matrix -- live-update --tick 3
-//! cargo run -p tray_matrix -- left-menu
-//! cargo run -p tray_matrix -- attention --tick 5
-//! cargo run -p tray_matrix -- remove --hold 15
+//! cargo run -p tray-gpui-examples --bin tray_matrix -- events
+//! cargo run -p tray-gpui-examples --bin tray_matrix -- recovery --expect-flip 60
+//! cargo run -p tray-gpui-examples --bin tray_matrix -- live-update --tick 3
+//! cargo run -p tray-gpui-examples --bin tray_matrix -- left-menu
+//! cargo run -p tray-gpui-examples --bin tray_matrix -- attention --tick 5
+//! cargo run -p tray-gpui-examples --bin tray_matrix -- remove --hold 15
 //! ```
 //!
 //! - `events`: every [`TrayEvent`] with the RAW activation hint — SNI hosts
@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use gpui_tray::*;
+use tray_host_gpui::*;
 
 actions!(tray_matrix, [ShowWindow, ToggleFlag, Quit]);
 
@@ -267,7 +267,7 @@ fn scenario_live_update(cx: &mut App, tick: u64) {
             let n = step.fetch_add(1, Ordering::SeqCst);
             let _ = cx.update(|cx| match n % 5 {
                 0 => {
-                    let r = cycle_tray.set_tooltip(cx, Some(format!("tooltip A ({n})").into()));
+                    let r = cycle_tray.set_tooltip(cx, Some(format!("tooltip A ({n})")));
                     log!("set_tooltip A -> {r:?} (hover the icon)");
                 }
                 1 => {
@@ -279,7 +279,7 @@ fn scenario_live_update(cx: &mut App, tick: u64) {
                     log!("set_icon 16+32 bitmap -> {r:?} (exact pixels, theme-free)");
                 }
                 3 => {
-                    let r = cycle_tray.set_title(cx, Some(format!("title-{n}").into()));
+                    let r = cycle_tray.set_title(cx, Some(format!("title-{n}")));
                     log!("set_title -> {r:?} (renders only on hosts showing item titles)");
                 }
                 _ => {

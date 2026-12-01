@@ -15,7 +15,6 @@
 
 use std::sync::Arc;
 
-use gpui::{App, AsyncApp, Keystroke, Modifiers, SharedString};
 use ksni::menu::{CheckmarkItem, MenuItem, StandardItem, SubMenu};
 use ksni::{Category, Icon, Status, ToolTip, TrayMethods};
 use parking_lot::Mutex;
@@ -24,17 +23,43 @@ use crate::backend::TrayBackend;
 use crate::error::{TrayAvailability, TrayError, TrayUnavailableReason};
 use crate::event::{TrayButton, TrayButtonState, TrayEvent, TrayScrollOrientation};
 use crate::icon::TrayIcon;
-use crate::menu::{ResolvedEntry, ResolvedMenu};
-use crate::options::TrayOptions;
-use crate::runtime::{route_event, set_availability_and_notify, BackendSignal, RuntimeShared};
+use crate::menu::{ResolvedEntry, ResolvedMenu, TrayAccelerator};
+use crate::options::{LeftClick, TrayOptions};
+use crate::runtime::{set_availability_and_notify, BackendSignal, RuntimeShared};
 
-pub struct LinuxBackend {
+pub(crate) struct LinuxBackend {
     shared: Arc<Mutex<LinuxShared>>,
     tray_shared: Arc<RuntimeShared>,
     tx: flume::Sender<BackendSignal>,
-    // Held so the bridge task lives as long as the backend; dropped when the
-    // backend is dropped, which cancels the loop.
-    _bridge: gpui::Task<()>,
+}
+
+/// The backend's event loop: the ksni service plus the signal loop, with
+/// native events forwarded into the host channel for dispatch.
+pub(crate) struct LinuxDriver {
+    tray: LinuxTray,
+    shared: Arc<RuntimeShared>,
+    tx: flume::Sender<BackendSignal>,
+    rx: flume::Receiver<BackendSignal>,
+    host_tx: flume::Sender<TrayEvent>,
+}
+
+/// The two concrete tray types carrying the two left-click variants.
+enum LinuxTray {
+    Menu(KsniMenuOnActivate),
+    Action(KsniActionOnActivate),
+}
+
+impl LinuxDriver {
+    pub(crate) async fn run(self) {
+        match self.tray {
+            LinuxTray::Menu(tray) => {
+                drive_loop(tray, &self.shared, &self.tx, self.rx, &self.host_tx).await
+            }
+            LinuxTray::Action(tray) => {
+                drive_loop(tray, &self.shared, &self.tx, self.rx, &self.host_tx).await
+            }
+        }
+    }
 }
 
 /// State read by the ksni service thread on every DBus query.
@@ -242,25 +267,25 @@ macro_rules! impl_ksni_tray {
 impl_ksni_tray!(KsniMenuOnActivate, true);
 impl_ksni_tray!(KsniActionOnActivate, false);
 
-fn shortcut_of(k: Option<&Keystroke>) -> Vec<Vec<String>> {
-    let Some(k) = k else {
+fn shortcut_of(accelerator: Option<&TrayAccelerator>) -> Vec<Vec<String>> {
+    let Some(accelerator) = accelerator else {
         return Vec::new();
     };
-    let modifiers: Modifiers = k.modifiers;
+    let modifiers = accelerator.modifiers();
     let mut parts: Vec<String> = Vec::new();
-    if modifiers.control {
+    if modifiers.control() {
         parts.push("Control".to_string());
     }
-    if modifiers.alt {
+    if modifiers.alt() {
         parts.push("Alt".to_string());
     }
-    if modifiers.shift {
+    if modifiers.shift() {
         parts.push("Shift".to_string());
     }
-    if modifiers.platform {
+    if modifiers.platform() {
         parts.push("Super".to_string());
     }
-    parts.push(k.key.clone());
+    parts.push(accelerator.key().to_string());
     vec![parts]
 }
 
@@ -309,11 +334,11 @@ fn build_entries<T: ksni::Tray>(
         .collect()
 }
 
-pub fn create_backend(
-    cx: &mut App,
+pub(crate) fn create_backend(
     options: &TrayOptions,
     tray_shared: Arc<RuntimeShared>,
-) -> Result<LinuxBackend, TrayError> {
+    host_tx: flume::Sender<TrayEvent>,
+) -> Result<(LinuxBackend, LinuxDriver), TrayError> {
     let (tx, rx) = flume::unbounded::<BackendSignal>();
     let shared = Arc::new(Mutex::new(LinuxShared {
         // The SNI identity is the tray id, not the title, so changing the
@@ -327,79 +352,66 @@ pub fn create_backend(
         ..Default::default()
     }));
 
-    let bridge = match &options.left_click {
-        crate::LeftClick::Menu => {
-            let base = KsniBase {
-                shared: Arc::clone(&shared),
-                tx: tx.clone(),
-            };
-            let tray = KsniMenuOnActivate {
-                base,
-                tray_shared: Arc::clone(&tray_shared),
-            };
-            run_bridge(cx, tray, &tray_shared, &tx, &rx)
-        }
-        _ => {
-            let base = KsniBase {
-                shared: Arc::clone(&shared),
-                tx: tx.clone(),
-            };
-            let tray = KsniActionOnActivate {
-                base,
-                tray_shared: Arc::clone(&tray_shared),
-            };
-            run_bridge(cx, tray, &tray_shared, &tx, &rx)
-        }
+    let base = || KsniBase {
+        shared: Arc::clone(&shared),
+        tx: tx.clone(),
+    };
+    let tray = match options.left_click() {
+        LeftClick::Menu => LinuxTray::Menu(KsniMenuOnActivate {
+            base: base(),
+            tray_shared: Arc::clone(&tray_shared),
+        }),
+        LeftClick::None | LeftClick::Dispatch => LinuxTray::Action(KsniActionOnActivate {
+            base: base(),
+            tray_shared: Arc::clone(&tray_shared),
+        }),
     };
 
-    Ok(LinuxBackend {
-        tray_shared,
+    let backend = LinuxBackend {
+        tray_shared: Arc::clone(&tray_shared),
         shared,
+        tx: tx.clone(),
+    };
+    let driver = LinuxDriver {
+        tray,
+        shared: tray_shared,
         tx,
-        _bridge: bridge,
-    })
+        rx,
+        host_tx,
+    };
+    Ok((backend, driver))
 }
 
-fn run_bridge<T: ksni::Tray>(
-    cx: &mut App,
+async fn drive_loop<T: ksni::Tray>(
     tray: T,
     tray_shared: &Arc<RuntimeShared>,
     tx: &flume::Sender<BackendSignal>,
-    rx: &flume::Receiver<BackendSignal>,
-) -> gpui::Task<()> {
-    let tray_shared_loop = Arc::clone(tray_shared);
-    let tx_loop = tx.clone();
-    let app = cx.to_async();
-    let rx = rx.clone();
-    cx.spawn(move |_cx: &mut AsyncApp| {
-        let app = app.clone();
-        let tray_shared = tray_shared_loop;
-        let tx = tx_loop;
-        let rx = rx;
-        async move {
-            match tray.spawn().await {
-                Ok(handle) => {
-                    set_availability_and_notify(&tray_shared, &tx, TrayAvailability::Available);
-                    loop {
-                        if tray_shared.is_closed() {
-                            break;
-                        }
-                        match rx.recv_async().await {
-                            Ok(BackendSignal::Event(event)) => {
-                                route_event(&tray_shared, &app, event);
-                            }
-                            Ok(BackendSignal::Refresh) => {
-                                let _ = handle.update(|_| {}).await;
-                            }
-                            Ok(BackendSignal::Shutdown) => {
-                                handle.shutdown();
-                                break;
-                            }
-                            Err(_) => break,
-                        }
-                    }
+    rx: flume::Receiver<BackendSignal>,
+    host_tx: &flume::Sender<TrayEvent>,
+) {
+    match tray.spawn().await {
+        Ok(handle) => {
+            set_availability_and_notify(tray_shared, tx, TrayAvailability::Available);
+            loop {
+                if tray_shared.is_closed() {
+                    break;
                 }
-                Err(e) => {
+                match rx.recv_async().await {
+                    Ok(BackendSignal::Event(event)) => {
+                        let _ = host_tx.send(event);
+                    }
+                    Ok(BackendSignal::Refresh) => {
+                        let _ = handle.update(|_| {}).await;
+                    }
+                    Ok(BackendSignal::Shutdown) => {
+                        handle.shutdown();
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+        Err(e) => {
                     log::error!("tray: failed to register StatusNotifierItem: {e}");
                     // ksni distinguishes three failures and only two of
                     // them mean "no host". `Dbus` is a session-bus problem
@@ -414,15 +426,13 @@ fn run_bridge<T: ksni::Tray>(
                         ),
                         _ => TrayUnavailableReason::NoStatusNotifierHost,
                     };
-                    set_availability_and_notify(
-                        &tray_shared,
-                        &tx,
-                        TrayAvailability::Unavailable(reason),
-                    );
-                }
-            }
+            set_availability_and_notify(
+                tray_shared,
+                tx,
+                TrayAvailability::Unavailable(reason),
+            );
         }
-    })
+    }
 }
 
 impl TrayBackend for LinuxBackend {
@@ -431,12 +441,18 @@ impl TrayBackend for LinuxBackend {
     }
 
     fn set_visible(&self, visible: bool) -> Result<(), TrayError> {
+        if self.tray_shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         self.shared.lock().visible = visible;
         let _ = self.tx.send(BackendSignal::Refresh);
         Ok(())
     }
 
     fn set_icon(&self, icon: Option<TrayIcon>) -> Result<(), TrayError> {
+        if self.tray_shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         let mut g = self.shared.lock();
         match icon {
             Some(TrayIcon::Named(name)) => {
@@ -465,23 +481,30 @@ impl TrayBackend for LinuxBackend {
         Ok(())
     }
 
-    fn set_tooltip(&self, tooltip: Option<SharedString>) -> Result<(), TrayError> {
-        self.shared.lock().tooltip = tooltip.map(|s| s.to_string());
+    fn set_tooltip(&self, tooltip: Option<String>) -> Result<(), TrayError> {
+        if self.tray_shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
+        self.shared.lock().tooltip = tooltip;
         let _ = self.tx.send(BackendSignal::Refresh);
         Ok(())
     }
 
-    fn set_title(&self, title: Option<SharedString>) -> Result<(), TrayError> {
+    fn set_title(&self, title: Option<String>) -> Result<(), TrayError> {
+        if self.tray_shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         let mut g = self.shared.lock();
-        g.title = title
-            .map(|t| t.to_string())
-            .unwrap_or_else(|| g.id.clone());
+        g.title = title.unwrap_or_else(|| g.id.clone());
         drop(g);
         let _ = self.tx.send(BackendSignal::Refresh);
         Ok(())
     }
 
     fn set_menu(&self, menu: &ResolvedMenu) -> Result<(), TrayError> {
+        if self.tray_shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         self.shared.lock().menu = menu.clone();
         let _ = self.tx.send(BackendSignal::Refresh);
         Ok(())
@@ -493,6 +516,9 @@ impl TrayBackend for LinuxBackend {
     }
 
     fn request_attention(&self, attention: bool) -> Result<(), TrayError> {
+        if self.tray_shared.is_closed() {
+            return Err(TrayError::Closed);
+        }
         self.shared.lock().attention = attention;
         let _ = self.tx.send(BackendSignal::Refresh);
         Ok(())

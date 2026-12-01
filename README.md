@@ -1,17 +1,21 @@
 [English](README.md) | 简体中文
 
-# gpui-tray
+# tray
 
-System tray / menu-bar icon support for
-[GPUI](https://github.com/zed-industries/zed) applications.
+System tray / menu-bar icon support, split into a framework-free core and
+thin host adapters.
 
-- One API for macOS, Windows and Linux; every operation takes the selected
-  GPUI flavor's `gpui::App`.
-- Menu items carry a GPUI `Action` (dispatched through the normal action
-  pipeline) or a plain callback, so a tray menu behaves like the application
-  menu and the keybinding paths already in GPUI.
-- Native menus on every platform: `DBusMenu` on Linux, `NSMenu` on macOS and
-  `HMENU` on Windows.
+- One API for macOS, Windows and Linux: native menus on every platform
+  (`DBusMenu` on Linux, `NSMenu` on macOS, `HMENU` on Windows).
+- `tray-core`: no UI framework dependency. It owns the event, icon, menu
+  and option data model, menu resolution and the native platform backends.
+  A backend reports native events into a channel the host provides; the host
+  pumps that channel on its own event loop.
+- `tray-host-gpui`: the GPUI adapter. Menu items carry a GPUI `Action`
+  (dispatched through the normal action pipeline) or a plain callback, so a
+  tray menu behaves like the application menu and the keybinding paths
+  already in GPUI. Every operation takes the selected GPUI flavor's
+  `gpui::App`.
 - The tray never blocks startup. When the platform has no usable tray (GNOME
   without the AppIndicator extension, for instance), `Tray::is_available()`
   returns `false` and the application runs normally.
@@ -21,12 +25,12 @@ System tray / menu-bar icon support for
 ```toml
 [dependencies]
 gpui-kit = "0.8"
-gpui-tray = { version = "0.1", default-features = false, features = ["gpui-kit"] }
+tray-host-gpui = { version = "0.1", default-features = false, features = ["gpui-kit"] }
 ```
 
 ```rust
 use gpui_kit::*;
-use gpui_tray::*;
+use tray_host_gpui::*;
 
 actions!(demo, [ShowWindow, Quit]);
 
@@ -57,13 +61,20 @@ fn main() {
 The tray is `!Send`: the type enforces the main-thread constraint of the
 native handles behind it. The left-click behavior is fixed at creation time
 through `TrayOptions` — the Linux backend bakes it into the StatusNotifierItem
-when it registers.
+when it registers. After `remove()`, operations on any clone report
+`TrayError::Closed`.
 
-## GPUI flavors
+Framework-free programs use `tray-core` directly: build the options, create
+the backend with [`tray_core::PlatformTrayBackend::create`], run the returned
+driver on their own event loop, and dispatch the forwarded
+[`tray_core::TrayEvent`]s themselves.
+
+## GPUI flavors (host crate only)
 
 Select exactly one flavor, and select the one the application itself builds
 against — the tray takes that flavor's `gpui::App` and dispatches that
-flavor's `Action`.
+flavor's `Action`. `tray-core` has no flavor: it depends on no UI framework
+at all.
 
 | Feature     | GPUI it binds to                    |
 | ----------- | ----------------------------------- |
@@ -74,7 +85,7 @@ flavor's `Action`.
 features:
 
 ```toml
-gpui-tray = { version = "0.1", default-features = false, features = ["gpui-fast"] }
+tray-host-gpui = { version = "0.1", default-features = false, features = ["gpui-fast"] }
 ```
 
 ## Platform notes
@@ -106,10 +117,10 @@ Wayland, send `(0, 0)` — and the scale factor there is always the nominal
 tooltip and left-click wiring:
 
 ```bash
-cargo run -p tray_demo
+cargo run -p tray-gpui-examples --bin tray_demo
 ```
 
-`examples/tray_probe` bypasses gpui-tray (and GPUI) to isolate platform
+`examples/tray_probe` bypasses the tray crates (and GPUI) to isolate platform
 failures: on Windows it probes `Shell_NotifyIcon` placement, on Linux it
 registers a bare `StatusNotifierItem` and distinguishes the three registration
 failure causes — no session D-Bus, no watcher, watcher without a host:
@@ -127,12 +138,12 @@ updates, `LeftClick::Menu` + `show_menu()` probe, `request_attention`, and
 deterministic `remove()`:
 
 ```bash
-cargo run -p tray_matrix -- events
-cargo run -p tray_matrix -- recovery --expect-flip 60
-cargo run -p tray_matrix -- live-update --tick 3
-cargo run -p tray_matrix -- left-menu
-cargo run -p tray_matrix -- attention --tick 5
-cargo run -p tray_matrix -- remove --hold 15
+cargo run -p tray-gpui-examples --bin tray_matrix -- events
+cargo run -p tray-gpui-examples --bin tray_matrix -- recovery --expect-flip 60
+cargo run -p tray-gpui-examples --bin tray_matrix -- live-update --tick 3
+cargo run -p tray-gpui-examples --bin tray_matrix -- left-menu
+cargo run -p tray-gpui-examples --bin tray_matrix -- attention --tick 5
+cargo run -p tray-gpui-examples --bin tray_matrix -- remove --hold 15
 ```
 
 ## License

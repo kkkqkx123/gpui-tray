@@ -1,6 +1,6 @@
 //! Availability and error types shared by the tray API.
 
-use gpui::SharedString;
+
 use std::fmt;
 
 /// Why a tray is not (yet) usable on the current platform or session.
@@ -12,7 +12,7 @@ pub enum TrayUnavailableReason {
     /// AppIndicator extension), or it went away.
     NoStatusNotifierHost,
     /// The backend reported a platform-specific failure.
-    Native(SharedString),
+    Native(String),
 }
 
 impl fmt::Display for TrayUnavailableReason {
@@ -61,11 +61,11 @@ pub enum TrayError {
     /// The operation must run on the main thread.
     WrongThread,
     /// The icon bitmap is malformed (size/length mismatch).
-    InvalidIcon(SharedString),
+    InvalidIcon(String),
     /// The menu is malformed (e.g. duplicate item ids).
-    InvalidMenu(SharedString),
+    InvalidMenu(String),
     /// The native backend reported an error.
-    Native(SharedString),
+    Native(String),
 }
 
 impl fmt::Display for TrayError {

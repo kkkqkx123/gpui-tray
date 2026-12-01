@@ -140,7 +140,7 @@ wrap the *whole* pump loop, not just the registration.
 
 `cargo run -p tray_probe` is the first diagnostic step for any case above
 (raw protocol/environment, bypassing the crate). For crate-level behavior,
-`cargo run -p tray_matrix` scripts one scenario per limitation:
+`cargo run -p tray-gpui-examples --bin tray_matrix` scripts one scenario per limitation:
 
 | Case | Scenario |
 | ---- | -------- |

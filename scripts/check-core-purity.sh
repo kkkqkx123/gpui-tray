@@ -14,7 +14,7 @@ set -euo pipefail
 # Crate names whose presence anywhere in the core dependency tree breaks the
 # framework-agnostic seam. `--prefix depth` emits "depth name version (path)";
 # awk picks the package-name field so source paths never take part in the match.
-if hits=$(cargo tree -e normal --prefix depth -p tray-core 2>&1 | awk '{print $2}' | grep -Ei '^(gpui|cpui|tao|winit|slint|tauri)([-_]|$)'); then
+if hits=$(cargo tree -e normal --prefix depth -p tray-core 2>&1 | awk '{print $2}' | grep -Ei '^(gpui|cpui|egui|eframe|epaint|emath|ecolor|tao|winit|slint|tauri)([-_]|$)'); then
     echo "FAIL: 'tray-core' depends on a UI framework:"
     echo "$hits" | sed 's/^/    /'
     exit 1

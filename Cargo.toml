@@ -12,19 +12,22 @@ license = "Apache-2.0"
 [workspace.dependencies]
 tray-core = { path = "crates/core", version = "0.1.0" }
 tray-host-gpui = { path = "crates/host-gpui", version = "0.1.0" }
+tray-host-egui = { path = "crates/host-egui", version = "0.1.0" }
 anyhow = "1"
 log = "0.4"
 flume = "0.11"
 parking_lot = "0.12"
 static_assertions = "1.1"
+egui = "=0.38.0"
+pollster = "0.4"
 
 # These packages also name their Rust library `gpui`, so use explicit aliases.
 # Pin the exact snapshot the application locks: a caret requirement would drift
 # applications onto a snapshot their `gpui::App` was not compiled against.
 # Kept in `[workspace.dependencies]` so the host pin checker keeps finding
 # `gpui-kit-backend` in this manifest.
-gpui-kit-backend = { package = "gpui-pre", version = "=0.3.10", default-features = false }
-gpui-fast-backend = { package = "gpui-fast", version = "0.1.12", default-features = false }
+gpui-kit-backend = { package = "gpui-pre", version = "=0.3.14", default-features = false }
+gpui-fast-backend = { package = "gpui-fast", version = "0.1.19", default-features = false }
 
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 objc2 = "0.6"

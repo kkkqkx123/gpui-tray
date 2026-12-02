@@ -9,7 +9,7 @@ description = "GPUI examples for tray-host-gpui: demo, lifecycle verification an
 # The published GPUI Kit release supplies the application shell and the GPUI
 # types. The tray crate must be built against the same GPUI, so the flavor
 # features below select one GPUI for both.
-gpui-kit = { version = "0.8", default-features = false }
+gpui-kit = { version = "0.11", default-features = false }
 tray-host-gpui = { path = "../../crates/host-gpui", default-features = false }
 
 [features]

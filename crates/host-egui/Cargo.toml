@@ -1,0 +1,19 @@
+[package]
+name = "tray-host-egui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "egui host adapter for the framework-free tray core"
+
+[dependencies]
+tray-core.workspace = true
+flume.workspace = true
+parking_lot.workspace = true
+egui.workspace = true
+pollster.workspace = true
+
+[dev-dependencies]
+static_assertions.workspace = true
+
+[lints]
+workspace = true

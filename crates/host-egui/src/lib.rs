@@ -9,7 +9,9 @@
 //! only send events; all application callbacks run inside [`Tray::pump`],
 //! which the application calls once per egui update. The pump schedules the
 //! next wakeup itself, so events arriving between frames are observed on the
-//! next frame without a resident polling thread.
+//! next frame without a resident polling thread. Core and hosts hold no shared
+//! service, so mixing layers stays consistent; removal is only needed when the
+//! icon itself must go away.
 
 mod dispatch;
 mod menu;

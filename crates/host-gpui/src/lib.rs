@@ -9,7 +9,9 @@
 //! Select exactly one GPUI flavor: `gpui-kit` (GPUI Kit's `gpui-pre` types,
 //! the default) or `gpui-fast` (GPUI Fast). Disable default features when
 //! selecting the alternative. The selected flavor must be the same GPUI the
-//! application itself builds against.
+//! application itself builds against. Core and hosts hold no shared service,
+//! so mixing layers stays consistent; removal is only needed when the icon
+//! itself must go away.
 
 #[cfg(all(feature = "gpui-kit", feature = "gpui-fast"))]
 compile_error!(

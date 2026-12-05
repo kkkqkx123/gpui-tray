@@ -148,6 +148,10 @@ fn make_icon(blue: bool) -> Result<TrayIcon, TrayError> {
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let auto_close = argv.iter().any(|a| a == "--auto-close");
+    // Windows-only diagnostic flag; reference it elsewhere so the workspace
+    // also builds warning-free on non-Windows hosts.
+    #[cfg(not(target_os = "windows"))]
+    let _ = auto_close;
     let mode = argv
         .iter()
         .find(|a| !a.starts_with("--"))
@@ -264,7 +268,10 @@ fn main() {
                                 let _ = cx;
                             }
                             #[cfg(not(target_os = "windows"))]
-                            cx.hide();
+                            {
+                                cx.hide();
+                                let _ = window;
+                            }
                             println!("close intercepted: window hidden to tray");
                             false
                         });

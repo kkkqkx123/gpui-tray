@@ -49,6 +49,10 @@ fn main() {
 
 框架无关程序直接使用 `tray-core`：构造选项，经由 [`tray_core::PlatformTrayBackend::create`] 创建后端，在自己的事件循环里运行返回的驱动，并自行分发转发的 [`tray_core::TrayEvent`]。
 
+## 框架集成
+
+内核拥有数据模型与原生后端，各宿主仅附加本框架接线。GPUI 宿主接受所选 flavor 的 `gpui::App` 并经桥接任务泵送原生事件，无需显式泵送；egui 宿主在每轮更新中泵送一次并自行安排唤醒。两类句柄均绑定各自 UI 线程，不可用平台经可用性返回而不阻塞启动。仅提供 GPUI 与 egui 适配层，其余框架直接基于内核实现各自泵送。内核与宿主之间没有共享服务，同进程混用各层依然一致；仅在图标本身需要消失时才需移除。
+
 ## 选择 GPUI flavor（仅 host crate）
 
 恰好选择一个，且必须与应用自身构建所用的 GPUI 一致——托盘接受该 flavor 的 `gpui::App` 并分发该 flavor 的 `Action`。`tray-core` 没有 flavor：它完全不依赖 UI 框架。

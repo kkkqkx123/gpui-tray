@@ -69,6 +69,19 @@ the backend with [`tray_core::PlatformTrayBackend::create`], run the returned
 driver on their own event loop, and dispatch the forwarded
 [`tray_core::TrayEvent`]s themselves.
 
+## Framework integration
+
+The core owns the data model and the native backends; each host adds only
+its framework wiring. The GPUI host takes the selected flavor's `gpui::App`
+and pumps native events through bridge tasks, so no explicit pump is needed;
+the egui host drains native events in a per-update pump that schedules its
+own wakeup. Both handles are bound to their UI thread and report an
+unavailable platform through availability instead of blocking startup. Only
+GPUI and egui adapters are provided; other frameworks build on the core
+directly with their own pump. Core and hosts hold no shared service, so
+mixing layers stays consistent; removal is only needed when the icon itself
+must go away.
+
 ## GPUI flavors (host crate only)
 
 Select exactly one flavor, and select the one the application itself builds
